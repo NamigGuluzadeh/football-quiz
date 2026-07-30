@@ -5,7 +5,8 @@ import 'package:football_quiz/models.dart';
 
 Future<PlayerDatabase> loadDb() async {
   TestWidgetsFlutterBinding.ensureInitialized();
-  return loadDatabase();
+  // Bundled copy on purpose: tests must not depend on a running server.
+  return loadBundledDatabase();
 }
 
 void main() {

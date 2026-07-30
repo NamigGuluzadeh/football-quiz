@@ -1,0 +1,72 @@
+name: Refresh player data
+
+# Regenerates assets/data/players.json from Wikidata every Monday and
+# commits it only if it passes tool/validate_dataset.py. A failing gate
+# leaves the live dataset untouched - that is the point of the job.
+on:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Keep the current dataset for drift comparison
+        run: cp assets/data/players.json /tmp/baseline.json
+
+      - name: Import from Wikidata
+        run: |
+          python3 tool/fetch_players.py
+          python3 tool/add_country.py
+
+      - name: Validate before publishing
+        run: python3 tool/validate_dataset.py --baseline /tmp/baseline.json
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Game logic must still pass against the new data
+        run: |
+          flutter pub get
+          flutter test
+
+      - name: Commit if the data changed
+        id: commit
+        run: |
+          if git diff --quiet assets/data/players.json; then
+            echo "unchanged, nothing to publish"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          new = json.load(open('assets/data/players.json'))
+          old = json.load(open('/tmp/baseline.json'))
+          print(f"- players: {len(old['players'])} -> {len(new['players'])}")
+          print(f"- clubs: {len(old['clubs'])} -> {len(new['clubs'])}")
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add assets/data/players.json
+          git commit -m 'Refresh player data from Wikidata'
+          git push
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      # Add the deploy trigger for wherever the server runs, e.g.:
+      #   - name: Deploy server
+      #     if: steps.commit.outputs.changed == 'true'
+      #     run: flyctl deploy --remote-only
+      #     env:
+      #       FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}

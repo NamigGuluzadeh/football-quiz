@@ -66,6 +66,34 @@ python3 ~/.pub-proxy/pub_proxy.py &
 export PUB_HOSTED_URL=http://localhost:8799
 ```
 
+## Player data
+
+The dataset is generated from Wikidata and **served by the game server**, so
+careers can be refreshed without shipping a new app build:
+
+- `GET /players.json` — gzipped (0.8 MB on the wire), with an `ETag` so
+  repeat loads cost a `304`, and open CORS for the web build.
+- `GET /version` — the dataset's content hash and row counts.
+
+The app fetches from the server and falls back to the copy bundled in the
+build if the server is unreachable, so Solo Rush and Pass & Play keep
+working offline. The server reports its dataset version when a room is
+created or joined; a client holding older data is told to reload, since the
+server validates answers against its own copy.
+
+Refreshing by hand:
+
+```sh
+python3 tool/fetch_players.py && python3 tool/add_country.py
+python3 tool/validate_dataset.py --baseline <previous players.json>
+```
+
+`.github/workflows/refresh-dataset.yml` does this weekly. It only commits
+if `validate_dataset.py` and `flutter test` both pass — the validator holds
+canary careers (Ronaldo must still have Real Madrid and Manchester United)
+because a broken import can otherwise look perfectly healthy. Add the
+deploy trigger for your host at the bottom of that workflow.
+
 ## Structure
 
 - `assets/data/players.json` — 35k players / 195 clubs generated from

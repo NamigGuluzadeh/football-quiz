@@ -33,34 +33,122 @@ const reconnectGrace = Duration(milliseconds: reconnectGraceMs);
 const keepalive = Duration(seconds: 30);
 
 late PlayerDatabase db;
+
+/// The dataset is served to clients so player careers can be refreshed
+/// without rebuilding the app. Held gzipped in memory (~0.8 MB).
+late List<int> datasetRaw;
+late List<int> datasetGzip;
+late String datasetVersion;
+
 final rooms = <String, Room>{};
 final rng = Random();
 final secureRng = Random.secure();
+
+/// FNV-1a over the dataset bytes: a content-derived version, so a checkout
+/// or redeploy that does not change the data does not change the version.
+String contentVersion(List<int> bytes) {
+  var h = 0x811c9dc5;
+  for (final b in bytes) {
+    h ^= b;
+    h = (h * 0x01000193) & 0xFFFFFFFF;
+  }
+  return h.toRadixString(16).padLeft(8, '0');
+}
 
 String newToken() => List.generate(
     16, (_) => secureRng.nextInt(16).toRadixString(16)).join();
 
 void main(List<String> args) async {
   final port = args.isNotEmpty ? int.parse(args[0]) : 8790;
-  final raw = File('assets/data/players.json').readAsStringSync();
-  db = PlayerDatabase.parse(raw);
-  stdout.writeln('dataset: ${db.players.length} players, '
-      '${db.clubsById.length} clubs');
+  datasetRaw = File('assets/data/players.json').readAsBytesSync();
+  db = PlayerDatabase.parse(utf8.decode(datasetRaw));
+  datasetGzip = gzip.encode(datasetRaw);
+  datasetVersion = contentVersion(datasetRaw);
+  stdout.writeln('dataset $datasetVersion: ${db.players.length} players, '
+      '${db.clubsById.length} clubs '
+      '(${(datasetGzip.length / 1e6).toStringAsFixed(1)} MB gzipped)');
 
   final server = await HttpServer.bind(InternetAddress.anyIPv4, port);
-  stdout.writeln('football-quiz server listening on ws://0.0.0.0:$port');
+  stdout.writeln('football-quiz server listening on port $port');
   await for (final request in server) {
     if (WebSocketTransformer.isUpgradeRequest(request)) {
       final socket = await WebSocketTransformer.upgrade(request);
       socket.pingInterval = keepalive;
       Session(socket);
     } else {
-      request.response
-        ..statusCode = HttpStatus.ok
-        ..write('football-quiz server')
-        ..close();
+      handleHttp(request);
     }
   }
+}
+
+/// Static endpoints alongside the WebSocket: the app downloads its player
+/// data from here, so refreshing the data does not need an app release.
+/// CORS is open because the web build is served from a different origin.
+void handleHttp(HttpRequest request) {
+  final res = request.response;
+  res.headers
+    ..set('Access-Control-Allow-Origin', '*')
+    ..set('Access-Control-Allow-Headers', 'if-none-match')
+    ..set('Access-Control-Expose-Headers', 'etag');
+
+  if (request.method == 'OPTIONS') {
+    res
+      ..statusCode = HttpStatus.noContent
+      ..close();
+    return;
+  }
+
+  switch (request.uri.path) {
+    case '/players.json':
+      _servePlayers(request, res);
+    case '/version':
+      res
+        ..headers.contentType = ContentType.json
+        ..headers.set('Cache-Control', 'no-cache')
+        ..write(jsonEncode({
+          'version': datasetVersion,
+          'players': db.players.length,
+          'clubs': db.clubsById.length,
+        }))
+        ..close();
+    case '/':
+      res
+        ..write('football-quiz server (dataset $datasetVersion)')
+        ..close();
+    default:
+      res
+        ..statusCode = HttpStatus.notFound
+        ..write('not found')
+        ..close();
+  }
+}
+
+void _servePlayers(HttpRequest request, HttpResponse res) {
+  final etag = '"$datasetVersion"';
+  res.headers.set('ETag', etag);
+  // Revalidate every hour; unchanged data then costs a 304, not 3.7 MB.
+  res.headers.set('Cache-Control', 'public, max-age=3600');
+
+  if (request.headers.value('if-none-match') == etag) {
+    res
+      ..statusCode = HttpStatus.notModified
+      ..close();
+    return;
+  }
+
+  final acceptsGzip = (request.headers.value('accept-encoding') ?? '')
+      .toLowerCase()
+      .contains('gzip');
+  stdout.writeln('served players.json ($datasetVersion) to '
+      '${request.connectionInfo?.remoteAddress.address ?? "?"}');
+  res.headers.contentType = ContentType.json;
+  if (acceptsGzip) {
+    res.headers.set('Content-Encoding', 'gzip');
+    res.add(datasetGzip);
+  } else {
+    res.add(datasetRaw);
+  }
+  res.close();
 }
 
 class Session {
@@ -118,6 +206,7 @@ class Session {
       'seat': 0,
       'token': r.tokens[0],
       'expiresAt': r.lobbyExpiresAt!.millisecondsSinceEpoch,
+      'dataVersion': datasetVersion,
     });
     stdout.writeln('room ${r.code} created '
         '(${r.difficulty.name}, ${r.country ?? "all countries"})');
@@ -147,7 +236,13 @@ class Session {
     seat = 1;
     r.cancelLobbyTimer();
     r.attach(1, this);
-    send({'type': 'joined', 'code': code, 'seat': 1, 'token': r.tokens[1]});
+    send({
+      'type': 'joined',
+      'code': code,
+      'seat': 1,
+      'token': r.tokens[1],
+      'dataVersion': datasetVersion,
+    });
     stdout.writeln('room $code: $name joined, starting');
     r.startRound();
   }

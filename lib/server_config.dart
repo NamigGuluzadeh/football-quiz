@@ -14,3 +14,10 @@ String serverUrl() {
   final host = Uri.base.host;
   return 'ws://${host.isEmpty ? 'localhost' : host}:$_serverPort';
 }
+
+/// Same host over HTTP, for the player-data endpoints. ws -> http and
+/// wss -> https, so a TLS deployment stays consistent.
+String httpBaseUrl() {
+  final ws = Uri.parse(serverUrl());
+  return ws.replace(scheme: ws.scheme == 'wss' ? 'https' : 'http').toString();
+}

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import '../data_loader.dart';
 import '../game.dart';
 import '../models.dart';
 import '../server_config.dart';
@@ -38,6 +39,7 @@ class _MultiplayerLobbyScreenState extends State<MultiplayerLobbyScreen> {
   String? _roomCode;
   String? _token;
   bool _busy = false;
+  bool _staleData = false;
   int _seat = 0;
 
   /// Countdown for an unclaimed room code.
@@ -102,7 +104,18 @@ class _MultiplayerLobbyScreenState extends State<MultiplayerLobbyScreen> {
     }
   }
 
+  /// The server validates answers against its own copy of the data. If ours
+  /// is older, a player it does not know would be scored as wrong.
+  void _checkDataVersion(Map<String, dynamic> msg) {
+    final server = msg['dataVersion'] as String?;
+    if (server == null || loadedDataVersion == null) return;
+    if (server != loadedDataVersion) {
+      setState(() => _staleData = true);
+    }
+  }
+
   void _onMessage(Map<String, dynamic> msg) {
+    _checkDataVersion(msg);
     switch (msg['type']) {
       case 'created':
         setState(() {
@@ -211,6 +224,24 @@ class _MultiplayerLobbyScreenState extends State<MultiplayerLobbyScreen> {
                   const SizedBox(height: 16),
                   const Rule(),
                   const SizedBox(height: 20),
+                  if (_staleData) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: Tone.accentWash,
+                        border: Border.all(color: Tone.accent),
+                      ),
+                      child: Text(
+                        'PLAYER DATA UPDATED — RELOAD FOR THE LATEST',
+                        style: TextStyle(
+                            fontSize: 11,
+                            letterSpacing: 1.1,
+                            color: Tone.accentDeep),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                  ],
                   if (_roomCode != null) ...[
                     Container(
                       padding: const EdgeInsets.all(20),
