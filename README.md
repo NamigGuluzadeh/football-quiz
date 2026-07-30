@@ -1,0 +1,91 @@
+# Football Quiz
+
+Two clubs. 20 seconds. Name a footballer who played for both.
+
+Each round shows a pair of clubs; name a footballer who played for **both**
+within 20 seconds.
+
+Design: the "Football Quiz App" Claude Design mockup — Archivo, brutalist
+flat surfaces, `#f3f2f2` paper / `#201e1d` ink / `#ec3013` accent, sharp
+corners, hairline borders. Screens: login → home → quiz → full-time results.
+
+## Modes
+
+- **Solo Rush** — endless rounds, 3 lives. A correct answer scores
+  10 + 2 × streak; a miss or timeout costs a life and the streak. Full time
+  at 0 lives, with stats (correct / best streak / rounds / accuracy) and a
+  log of every answer.
+- **Pass & Play** — two players, one phone, alternating turns; 3 lives
+  each, +10 per correct answer; a player out of lives is skipped. Higher
+  score wins.
+- **Head to Head** — online, server-authoritative rooms: create a room,
+  share the 4-letter code, both players answer the same pair simultaneously
+  in their own sessions. Streak scoring, 3 lives; the match ends when
+  either player runs out. Room lifecycle: an unclaimed code expires after
+  **10 minutes** (with a countdown in the lobby), sockets are kept alive
+  with 30-second pings, and a player who drops keeps their seat for
+  **45 seconds** and reconnects automatically with the seat token issued on
+  create/join. The round deadline keeps running while they are away, so
+  dropping out cannot stall the match.
+- Difficulty: **Famous** (top-100 clubs, pairs share 8+ players), **Mixed**
+  (all clubs), **Obscure** (long-tail clubs only). Optional country filter
+  (England / Spain / Italy / Germany / France).
+
+## Rules
+
+- Names must be exact — suggestions appear while typing (most famous first)
+  and the player picks the canonical name from the list (no "CR7" shortcuts).
+- When two footballers share a name, the birth date shown in the suggestion
+  disambiguates them.
+
+## Run
+
+```sh
+flutter run                 # the app (pick a device)
+flutter test                # game-logic tests
+dart server/server.dart     # multiplayer server on ws://0.0.0.0:8790
+dart tool/mp_smoke_test.dart  # end-to-end multiplayer test (server must be up)
+```
+
+The web app finds the multiplayer server on the host it was loaded from, so
+playing across devices needs no configuration: run the server on one
+machine and open `http://<that-machine-ip>:8123` on the others.
+
+Native builds have no page host to infer from, so pass the server
+explicitly at build time:
+
+```sh
+flutter run --dart-define=SERVER=ws://192.168.1.20:8790
+```
+
+If pub.dev downloads stall on your network (connections reset at ~96 KB),
+start the resume proxy first:
+
+```sh
+python3 ~/.pub-proxy/pub_proxy.py &
+export PUB_HOSTED_URL=http://localhost:8799
+```
+
+## Structure
+
+- `assets/data/players.json` — 35k players / 195 clubs generated from
+  Wikidata: birth dates, club sets, fame scores (sitelink counts).
+- `tool/fetch_players.py` — regenerates the dataset from Wikidata;
+  `add_popularity.py` / `add_country.py` / `mp_smoke_test.dart` are patch and
+  test utilities.
+- `lib/models.dart`, `lib/game.dart` — pure Dart core (no Flutter imports):
+  data model, fame-ranked search, pair picking, solo + local games. Shared
+  with the server.
+- `lib/theme.dart` — design tokens, light/dark palettes, shared widgets.
+- `lib/server_config.dart` — how the app resolves the multiplayer server.
+- `lib/screens/` — login, home, quiz (solo/local), results, multiplayer
+  lobby + game.
+- `server/server.dart` — WebSocket multiplayer server (rooms, validation,
+  scoring).
+
+## Roadmap
+
+- [ ] Deploy the multiplayer server (Cloud Run / Fly.io) + public matchmaking
+- [ ] Best-of-N matches and rematch flow
+- [ ] Persistent high scores
+- [ ] Localization (AZ/EN)
