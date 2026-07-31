@@ -5,7 +5,11 @@
 # while their opponent's join request lands on machine B and is told the
 # code does not exist. Keep it at one (`fly scale count 1`) until rooms are
 # moved to shared storage.
-app = "football-quiz"
+# App names are global on Fly, so this one is likely taken - `fly launch`
+# will suggest an alternative; put whatever you accept back in here.
+app = "football-quiz-ng"
+# Frankfurt is the closest Fly region to Azerbaijan; `otp` (Bucharest) is
+# the other reasonable choice.
 primary_region = "fra"
 
 [build]
@@ -21,12 +25,17 @@ primary_region = "fra"
   auto_stop_machines = "stop"
   min_machines_running = 0
 
-  [[http_service.checks]]
-    interval = "30s"
-    timeout = "5s"
-    grace_period = "15s"
-    method = "GET"
-    path = "/version"
+# No health check on purpose. Fly restarts a crashed machine on its own, and
+# a check polling every 30s risks looking like activity that keeps the
+# machine awake - which would turn a few cents a month into the full 24/7
+# rate. To trade that cost back for faster failure detection, add:
+#
+#   [[http_service.checks]]
+#     interval = "30s"
+#     timeout = "5s"
+#     grace_period = "15s"
+#     method = "GET"
+#     path = "/version"
 
 [[vm]]
   size = "shared-cpu-1x"

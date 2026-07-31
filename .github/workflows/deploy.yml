@@ -1,0 +1,60 @@
+name: Deploy server
+
+# Deploys the multiplayer server to Fly.io from CI, so no local flyctl is
+# needed. Requires one repository secret: FLY_API_TOKEN (Fly dashboard ->
+# Tokens -> Create deploy token).
+#
+# Only paths the server image actually contains trigger a deploy - the app
+# UI, tests and tooling do not rebuild it.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'server/**'
+      - 'lib/models.dart'
+      - 'lib/game.dart'
+      - 'assets/data/players.json'
+      - 'Dockerfile'
+      - 'fly.toml'
+      - '.github/workflows/deploy.yml'
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # Never let two deploys race each other onto the single machine.
+    concurrency:
+      group: fly-deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Create the app if this is the first deploy
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          APP=$(grep '^app = ' fly.toml | cut -d'"' -f2)
+          echo "app: $APP"
+          # Harmless once the app exists.
+          flyctl apps create "$APP" --org personal || true
+
+      - name: Deploy
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: flyctl deploy --remote-only
+
+      - name: Show where it landed
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          APP=$(grep '^app = ' fly.toml | cut -d'"' -f2)
+          {
+            echo "Deployed **https://$APP.fly.dev**"
+            echo
+            echo '```'
+            curl -sS --max-time 20 "https://$APP.fly.dev/version" || true
+            echo
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

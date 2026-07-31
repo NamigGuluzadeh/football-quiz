@@ -76,9 +76,26 @@ HTTPS cannot open a plaintext `ws://` connection or fetch `http://`.
 standalone executable and ships it on a slim runtime image (~100 MB); Fly
 terminates TLS for both `wss://` and `https://` on the same app.
 
+*Without a terminal:* create a deploy token in the Fly dashboard, add it to
+this repo as the **`FLY_API_TOKEN`** secret, then run the **Deploy server**
+workflow from the GitHub Actions tab. It creates the app on first run and
+redeploys on every push that touches the server, the shared game logic or
+the dataset.
+
+*From the CLI, if you prefer:*
+
 ```sh
-fly launch --no-deploy    # once, to create the app
-fly deploy --remote-only  # builds on Fly, so nothing large is pulled locally
+curl -L https://fly.io/install.sh | sh   # install flyctl, once
+fly auth login                            # opens a browser
+fly launch --no-deploy                    # creates the app; keep fly.toml
+fly deploy --remote-only                  # builds on Fly, not on your machine
+fly ips list                              # release any dedicated IPv4 ($2/mo)
+```
+
+Then check it is live — both endpoints share the one app:
+
+```sh
+curl https://<your-app>.fly.dev/version
 ```
 
 > **Run exactly one machine.** Rooms live in server memory, so a second

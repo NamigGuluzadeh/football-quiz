@@ -64,13 +64,16 @@ jobs:
           git push
           echo "changed=true" >> "$GITHUB_OUTPUT"
 
-      # Ships the new data to players. Needs a FLY_API_TOKEN repository
-      # secret (`fly tokens create deploy`); skipped until that is set, so
-      # the refresh still runs and commits without it.
+      # Ships the new data to players. This has to deploy directly rather
+      # than rely on deploy.yml picking up the commit above: GitHub does not
+      # trigger workflows for pushes made with the default GITHUB_TOKEN, so
+      # a "simplification" that deletes this step would silently stop
+      # shipping refreshed data.
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+        if: steps.commit.outputs.changed == 'true'
+
       - name: Deploy server
         if: steps.commit.outputs.changed == 'true' && env.FLY_API_TOKEN != ''
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-        run: |
-          curl -L https://fly.io/install.sh | sh
-          "$HOME/.fly/bin/flyctl" deploy --remote-only
+        run: flyctl deploy --remote-only
