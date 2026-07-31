@@ -1,0 +1,18 @@
+# The server image needs lib/, server/, the dataset and the pubspec only.
+.git
+.github
+.dart_tool
+.idea
+build
+test
+tool
+android
+ios
+macos
+linux
+windows
+web
+assets/fonts
+*.iml
+README.md
+fly.toml

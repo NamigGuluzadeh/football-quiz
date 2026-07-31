@@ -1,0 +1,34 @@
+# Fly.io config for the multiplayer server.
+#
+# IMPORTANT: rooms live in the server's memory, so this app must run on
+# exactly ONE machine. With two, a player could create a room on machine A
+# while their opponent's join request lands on machine B and is told the
+# code does not exist. Keep it at one (`fly scale count 1`) until rooms are
+# moved to shared storage.
+app = "football-quiz"
+primary_region = "fra"
+
+[build]
+
+[http_service]
+  internal_port = 8790
+  # Serves both the WebSocket (wss://) and the player-data endpoints
+  # (https://), with TLS terminated by Fly.
+  force_https = true
+  auto_start_machines = true
+  # Rooms are in memory, so stopping while idle loses nothing: there are no
+  # connections, and therefore no rooms worth keeping.
+  auto_stop_machines = "stop"
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "15s"
+    method = "GET"
+    path = "/version"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  # The parsed 35k-player database sits comfortably under this.
+  memory = "512mb"

@@ -66,6 +66,36 @@ python3 ~/.pub-proxy/pub_proxy.py &
 export PUB_HOSTED_URL=http://localhost:8799
 ```
 
+## Deploying
+
+Two pieces: the Dart server (WebSocket + player data) and the static web
+build. The server must be reachable over TLS, because a page served from
+HTTPS cannot open a plaintext `ws://` connection or fetch `http://`.
+
+**Server → Fly.io.** `Dockerfile` compiles `server/server.dart` to a
+standalone executable and ships it on a slim runtime image (~100 MB); Fly
+terminates TLS for both `wss://` and `https://` on the same app.
+
+```sh
+fly launch --no-deploy    # once, to create the app
+fly deploy --remote-only  # builds on Fly, so nothing large is pulled locally
+```
+
+> **Run exactly one machine.** Rooms live in server memory, so a second
+> machine would answer a join for a code it has never seen. `fly.toml` is
+> configured for one; keep it that way with `fly scale count 1` until rooms
+> move to shared storage.
+
+**Web → any static host.** Bake the deployed server URL into the build:
+
+```sh
+tool/build_web.sh wss://<your-app>.fly.dev
+npx wrangler pages deploy build/web --project-name football-quiz
+```
+
+The data endpoint is derived from that same URL (`wss://` → `https://`), so
+there is only one value to keep in sync.
+
 ## Player data
 
 The dataset is generated from Wikidata and **served by the game server**, so
