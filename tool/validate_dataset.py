@@ -37,8 +37,22 @@ CANARIES = {
     "Andriy Shevchenko": ({"AC Milan", "Chelsea F.C."}, 2),
 }
 
+# Clubs that must be the *right* entity, not a namesake. Name search once
+# resolved Benfica to a 2-player minnow and Corinthians to Corinthians
+# Alagoano; both looked fine in aggregate counts, so squad size is checked
+# per club. Values are (wikidata qid, minimum squad).
+CLUB_CANARIES = {
+    "S.L. Benfica": ("Q131499", 400),
+    "S.C. Corinthians Paulista": ("Q35933", 400),
+    "Galatasaray S.K.": ("Q495299", 300),
+    "AFC Ajax": ("Q81888", 400),
+}
+
 # Difficulty floors mirrored from lib/game.dart.
-FAMOUS_TOP_CLUBS, FAMOUS_MIN_COMMON = 100, 8
+FAMOUS_TOP_CLUBS, FAMOUS_MIN_COMMON = 50, 8
+
+COUNTRIES = {"England", "Spain", "Italy", "Germany", "France",
+             "Netherlands", "Turkey"}
 
 
 def fail(problems):
@@ -96,6 +110,43 @@ def main():
         problems.append("no club has a country - did add_country.py run?")
     if not any(p.get("pop") for p in players):
         problems.append("no player has a popularity score")
+    # Without club scores every difficulty silently degrades: "top 50" turns
+    # into an arbitrary 50, which still produces a playable-looking file.
+    scored = sum(1 for c in clubs if c.get("pop"))
+    if scored < len(clubs) * 0.9:
+        problems.append(
+            f"only {scored}/{len(clubs)} clubs have a popularity score - "
+            "did add_popularity.py run?")
+
+    # Two entries for one club split its squad, so pairs involving the
+    # wrong duplicate look emptier than they are.
+    seen = {}
+    for c in clubs:
+        seen.setdefault(c["name"], []).append(c["id"])
+    for name, ids in seen.items():
+        if len(ids) > 1:
+            problems.append(f"duplicate club '{name}': {ids}")
+
+    present = {c.get("country") for c in clubs if c.get("country")}
+    for missing in COUNTRIES - present:
+        problems.append(f"no clubs tagged for {missing}")
+
+    # --- clubs are the entity we meant, not a namesake ---------------------
+    squads = {}
+    for p in players:
+        for cid in p["clubs"]:
+            squads[cid] = squads.get(cid, 0) + 1
+
+    for name, (want_qid, min_squad) in CLUB_CANARIES.items():
+        club = next((c for c in clubs if c["id"] == want_qid), None)
+        if club is None:
+            problems.append(f"canary club absent: {name} ({want_qid})")
+            continue
+        size = squads.get(want_qid, 0)
+        if size < min_squad:
+            problems.append(
+                f"{name} has {size} players, expected >= {min_squad} - "
+                f"likely the wrong Wikidata entity")
 
     # --- canary careers ---------------------------------------------------
     by_name = {}

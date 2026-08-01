@@ -13,7 +13,7 @@ const lobbyTtlMs = 10 * 60 * 1000;
 const reconnectGraceMs = 45 * 1000;
 
 enum Difficulty {
-  famous('Famous', 100, 8),
+  famous('Famous', 50, 8),
   mixed('Mixed', 0, 3),
   obscure('Obscure', 0, 2);
 
@@ -29,23 +29,28 @@ enum Difficulty {
       .firstWhere((d) => d.name == name, orElse: () => Difficulty.mixed);
 }
 
-/// Country filters offered on the home screen (top-5 league countries).
+/// Country filters offered on the home screen, one per imported league.
 const countryOptions = [
   'England',
   'Spain',
   'Italy',
   'Germany',
   'France',
+  'Netherlands',
+  'Turkey',
 ];
 
-/// The clubs a game draws its pairs from. Obscure skips the 50 most famous
-/// clubs so pairs come from the long tail.
+/// The clubs a game draws its pairs from. Famous and Obscure are exact
+/// complements: whatever Famous includes, Obscure excludes.
 List<Club> buildClubPool(PlayerDatabase db, Difficulty diff, String? country) {
   var pool = switch (diff) {
-    Difficulty.famous => db.topClubs(diff.topClubCount),
+    Difficulty.famous => db.topClubs(Difficulty.famous.topClubCount),
     Difficulty.mixed => db.clubsById.values.toList(),
     Difficulty.obscure => () {
-        final famous = db.topClubs(50).map((c) => c.id).toSet();
+        final famous = db
+            .topClubs(Difficulty.famous.topClubCount)
+            .map((c) => c.id)
+            .toSet();
         return db.clubsById.values
             .where((c) => !famous.contains(c.id))
             .toList();

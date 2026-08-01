@@ -18,6 +18,8 @@ LEAGUE_COUNTRY = {
     "Q15804": "Italy",
     "Q82595": "Germany",
     "Q13394": "France",
+    "Q167541": "Netherlands",
+    "Q485568": "Turkey",
 }
 
 path = Path(__file__).resolve().parent.parent / "assets" / "data" / "players.json"
