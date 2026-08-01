@@ -20,7 +20,27 @@ fi
 echo "building web app against $SERVER"
 flutter build web --release --dart-define=SERVER="$SERVER"
 
+# Flutter emits ~8 MB of .symbols files for symbolizing stack traces during
+# profiling. Nothing at runtime reads them, so they only slow the upload.
+find build/web -name '*.symbols' -delete
+
+# Netlify reads these from inside the published folder, so a drag-and-drop
+# deploy gets the same routing and caching as a repo-connected build.
+cat > build/web/_redirects <<'EOF'
+/*  /index.html  200
+EOF
+
+cat > build/web/_headers <<'EOF'
+/index.html
+  Cache-Control: no-cache
+/flutter_service_worker.js
+  Cache-Control: no-cache
+/assets/*
+  Cache-Control: public, max-age=604800
+EOF
+
 echo
-echo "output: build/web"
-echo "deploy that directory to any static host, e.g."
-echo "  npx wrangler pages deploy build/web --project-name football-quiz"
+echo "output: build/web  ($(du -sh build/web | cut -f1))"
+echo
+echo "deploy it by dragging that folder onto https://app.netlify.com/drop"
+echo "or, with the CLI:  npx netlify-cli deploy --prod --dir build/web"

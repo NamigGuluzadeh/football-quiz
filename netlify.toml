@@ -1,0 +1,46 @@
+# Netlify config for the web build.
+#
+# Only needed if you connect this repository to Netlify and let it build.
+# Netlify's images do not ship Flutter, so the command installs it first;
+# expect a few minutes on the first build.
+#
+# If you drag build/web onto the Netlify dashboard instead, this file is not
+# used - tool/build_web.sh writes the equivalent _redirects and _headers
+# into the folder so a dropped build behaves the same.
+
+[build]
+  publish = "build/web"
+  command = """
+    git clone https://github.com/flutter/flutter.git --depth 1 -b stable "$HOME/flutter" &&
+    export PATH="$HOME/flutter/bin:$PATH" &&
+    flutter build web --release --dart-define=SERVER="$SERVER_URL"
+  """
+
+[build.environment]
+  # Override in Site settings -> Environment variables to point at your
+  # deployed server without touching the repository.
+  SERVER_URL = "wss://football-quiz-ng.fly.dev"
+
+# Flutter is a single-page app: every path must return index.html rather
+# than a 404.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+# index.html and the service worker must never be cached, or browsers keep
+# serving a stale app after a deploy. Hashed build assets can be cached hard.
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/flutter_service_worker.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
